@@ -1,7 +1,9 @@
 /**
  * Pure TypeScript PDF generator for Appambattu Mutta Mittai
  * Generates standards-compliant ISO 32000 / PDF 1.4 documents
- * Formatted exactly according to modern corporate invoice specification
+ * Branded with authentic Appambattu Mutta Mittai heritage colors:
+ * Royal Forest Green (#063D20), Deep Green (#0A512B), Warm Honey Gold (#F5B51B),
+ * Warm Cream (#FFF4DD), and Cocoa Brown (#3A1C10).
  * Zero external dependencies (fast, lightweight, 100% reliable)
  */
 
@@ -72,31 +74,38 @@ interface ParsedItem {
 
 function parseOrderItems(order: OrderInvoiceData): ParsedItem[] {
   const items: ParsedItem[] = [];
-
-  // Price dictionary for default pack weights
-  const defaultPrices: Record<string, number> = {
-    '250gm': 150,
-    '500gm': 300,
-    '750gm': 450,
-    '1kg': 600,
-  };
-
   const rawNotes = order.adminNotes?.split('|')[0]?.trim();
 
+  // If notes exist with item breakdown e.g. "250gm × 1", "250gm x 2 (@Rs.4)", or "250gm x 1, 500gm x 2"
   if (rawNotes && (rawNotes.includes('x') || rawNotes.includes('X') || rawNotes.includes('×') || rawNotes.includes('*'))) {
     const parts = rawNotes.split(',').map((p) => p.trim()).filter(Boolean);
     for (const part of parts) {
-      // Matches e.g. "250gm x 2", "500gm × 1", or "Mutta Mittai 500gm x 1"
-      const match = part.match(/(?:(.+?)\s+)?(\d+(?:gm|kg))\s*[xX*×\u00D7]\s*(\d+)/i);
+      // Matches e.g. "250gm x 2", "500gm × 1", "250gm × 1 (@Rs.4)", "250gm x 1 (@₹4)"
+      const match = part.match(/(?:(.+?)\s+)?(\d+(?:gm|kg))\s*[xX*×\u00D7]\s*(\d+)(?:\s*(?:@|\(|at)?\s*(?:Rs\.?|₹)?\s*(\d+(?:\.\d+)?)\)?)?/i);
       if (match) {
         const weight = match[2].toLowerCase();
         const qty = parseInt(match[3], 10) || 1;
-        const unitPrice = defaultPrices[weight] || Math.round(order.totalAmount / qty);
+        let unitPrice: number;
+
+        if (match[4]) {
+          unitPrice = parseFloat(match[4]);
+        } else if (parts.length === 1 && order.product?.price !== undefined) {
+          unitPrice = order.product.price;
+        } else if (order.product && order.product.weight.toLowerCase() === weight) {
+          unitPrice = order.product.price;
+        } else if (parts.length === 1) {
+          unitPrice = order.totalAmount / qty;
+        } else {
+          unitPrice = Math.round(order.totalAmount / qty);
+        }
+
+        const total = parts.length === 1 ? order.totalAmount : unitPrice * qty;
+
         items.push({
           description: `Appampattu Mutta Mittai - ${weight.toUpperCase()} Pack`,
           unitPrice,
           qty,
-          total: unitPrice * qty,
+          total,
         });
       } else {
         items.push({
@@ -109,10 +118,11 @@ function parseOrderItems(order: OrderInvoiceData): ParsedItem[] {
     }
   }
 
+  // Fallback if no parts were parsed
   if (items.length === 0) {
     if (order.product) {
-      const weight = order.product.weight || '500gm';
-      const unitPrice = order.product.price || order.totalAmount;
+      const weight = order.product.weight || '250gm';
+      const unitPrice = order.product.price !== undefined ? order.product.price : order.totalAmount;
       const qty = Math.max(1, Math.round(order.totalAmount / (unitPrice || 1)));
       items.push({
         description: `Appampattu Mutta Mittai - ${weight.toUpperCase()} Pack`,
@@ -127,6 +137,14 @@ function parseOrderItems(order: OrderInvoiceData): ParsedItem[] {
         qty: 1,
         total: order.totalAmount,
       });
+    }
+  }
+
+  // Guarantee 100% mathematical consistency for single-item orders
+  if (items.length === 1) {
+    items[0].total = order.totalAmount;
+    if (items[0].qty >= 1) {
+      items[0].unitPrice = Number((order.totalAmount / items[0].qty).toFixed(2));
     }
   }
 
@@ -160,62 +178,66 @@ export function generateOrderInvoicePDF(order: OrderInvoiceData): Buffer {
   const parsedItems = parseOrderItems(order);
   const stream: string[] = [];
 
-  // ==========================================
-  // 1. TOP HEADER DECORATIVE SHAPES
-  // ==========================================
-  // Top right Lime Green polygon
-  stream.push('0.55 0.72 0.17 rg'); // Olive / Lime Green (#8CB82B)
-  stream.push('360 841.89 m 595.28 841.89 l 595.28 812 l 325 812 l h f');
+  // ==============================================================
+  // 1. TOP HEADER DECORATIVE SHAPES (ROYAL FOREST GREEN & GOLD)
+  // ==============================================================
+  // Top right Warm Honey Gold accent polygon (#F5B51B)
+  stream.push('0.961 0.710 0.106 rg');
+  stream.push('330 841.89 m 595.28 841.89 l 595.28 832 l 300 832 l h f');
 
-  // Dark Slate / Charcoal polygon
-  stream.push('0.12 0.15 0.17 rg'); // Dark Slate (#1E252B)
-  stream.push('235 812 m 595.28 812 l 595.28 722 l 200 722 l h f');
+  // Top right Royal Forest Green polygon (#063D20)
+  stream.push('0.024 0.239 0.125 rg');
+  stream.push('205 832 m 595.28 832 l 595.28 722 l 170 722 l h f');
 
-  // Green Leaf Accent icon
-  stream.push('0.55 0.72 0.17 rg');
-  stream.push('222 758 14 14 re f');
-  stream.push('0.68 0.85 0.25 rg');
-  stream.push('230 766 10 10 re f');
+  // Gold emblem / leaf icon
+  stream.push('0.961 0.710 0.106 rg');
+  stream.push('196 756 16 16 re f');
+  stream.push('1.0 0.957 0.867 rg'); // Warm cream (#FFF4DD)
+  stream.push('204 764 10 10 re f');
 
-  // Company Name & Tagline inside Dark Polygon
+  // Company Name & Tagline inside Forest Green Polygon
   stream.push('BT');
-  stream.push('1 1 1 rg'); // White
+  stream.push('1 1 1 rg'); // Crisp White
   stream.push('/F2 14.5 Tf');
-  stream.push('248 768 Td');
+  stream.push('224 767 Td');
   stream.push(`(${escapePdfText('APPAMPATTU MUTTA MITTAI')}) Tj`);
-  stream.push('/F1 7.5 Tf');
-  stream.push('0.75 0.85 0.72 rg');
-  stream.push('0 -14 Td');
+  stream.push('/F2 7.5 Tf');
+  stream.push('0.961 0.710 0.106 rg'); // Warm Honey Gold tagline
+  stream.push('0 -15 Td');
   stream.push(`(${escapePdfText('AUTHENTIC VILLAGE TRADITIONAL EGG SWEET')}) Tj`);
   stream.push('ET');
 
-  // Company Website under polygon
+  // Company Website under polygon in Forest Green
   stream.push('BT');
-  stream.push('0.40 0.40 0.40 rg');
+  stream.push('0.024 0.239 0.125 rg');
   stream.push('/F3 8.5 Tf');
-  stream.push('405 706 Td');
+  stream.push('405 704 Td');
   stream.push(`(${escapePdfText('www.appampattueggsweet.com')}) Tj`);
   stream.push('ET');
 
-  // ==========================================
-  // 2. TOP LEFT: INVOICE TITLE & META
-  // ==========================================
+  // ==============================================================
+  // 2. TOP LEFT: INVOICE TITLE & STATUS (HERITAGE FOREST GREEN)
+  // ==============================================================
   stream.push('BT');
-  stream.push('0.12 0.15 0.17 rg');
+  stream.push('0.024 0.239 0.125 rg'); // Royal Forest Green
   stream.push('/F2 26 Tf');
   stream.push('40 766 Td');
   stream.push(`(INVOICE) Tj`);
   stream.push('ET');
 
+  // Honey Gold decorative accent line under INVOICE
+  stream.push('0.961 0.710 0.106 rg');
+  stream.push('40 758 65 2 re f');
+
   stream.push('BT');
-  stream.push('0.35 0.35 0.35 rg');
+  stream.push('0.227 0.110 0.063 rg'); // Cocoa Brown (#3A1C10)
   stream.push('/F1 9 Tf');
-  stream.push('40 744 Td');
+  stream.push('40 740 Td');
   stream.push(`(Invoice No.            ${escapePdfText(invoiceNo)}) Tj`);
   stream.push('0 -13 Td');
   stream.push(`(Invoice Date:          ${escapePdfText(formattedDate)}) Tj`);
   stream.push('/F2 9 Tf');
-  stream.push('0.15 0.55 0.15 rg'); // Green for paid
+  stream.push('0.039 0.318 0.169 rg'); // Deep Forest Green for verified status
   stream.push('0 -13 Td');
   stream.push(`(Payment Status:     PAID  /  VERIFIED) Tj`);
   stream.push('ET');
@@ -231,24 +253,25 @@ export function generateOrderInvoicePDF(order: OrderInvoiceData): Buffer {
     ? 'PICK UP IN STORE (Villupuram Railway Station)'
     : 'HOME DELIVERY (Within Villupuram City)';
 
-  // ==========================================
+  // ==============================================================
   // 3. INVOICE TO & ORDER REFERENCE ROW
-  // ==========================================
+  // ==============================================================
   // Left: Invoice To
   stream.push('BT');
-  stream.push('0.12 0.15 0.17 rg');
+  stream.push('0.024 0.239 0.125 rg'); // Forest Green
   stream.push('/F2 10.5 Tf');
   stream.push('40 675 Td');
   stream.push(`(Invoice To:) Tj`);
   stream.push('/F2 12 Tf');
+  stream.push('0.227 0.110 0.063 rg'); // Cocoa Brown customer name
   stream.push('0 -15 Td');
   stream.push(`(${escapePdfText(order.customerName)}) Tj`);
   stream.push('/F2 8.5 Tf');
-  stream.push('0.55 0.72 0.17 rg'); // Green accent
+  stream.push('0.039 0.318 0.169 rg'); // Deep Green accent
   stream.push('0 -13 Td');
   stream.push(`(Delivery: ${escapePdfText(deliveryMethodTitle)}) Tj`);
   stream.push('/F1 8.5 Tf');
-  stream.push('0.40 0.40 0.40 rg');
+  stream.push('0.35 0.30 0.25 rg');
   stream.push('0 -12 Td');
   stream.push(`(${escapePdfText(order.streetAddress || (isPickup ? 'Villupuram Railway Station (1st Platform)' : 'Villupuram City'))}) Tj`);
   stream.push('0 -11 Td');
@@ -259,7 +282,7 @@ export function generateOrderInvoicePDF(order: OrderInvoiceData): Buffer {
 
   // Right: Order Meta Details
   stream.push('BT');
-  stream.push('0.25 0.25 0.25 rg');
+  stream.push('0.227 0.110 0.063 rg'); // Cocoa Brown
   stream.push('/F1 9 Tf');
   stream.push('390 660 Td');
   stream.push(`(Invoice No.   ${escapePdfText(invoiceNo)}) Tj`);
@@ -268,28 +291,32 @@ export function generateOrderInvoicePDF(order: OrderInvoiceData): Buffer {
   stream.push('0 -13 Td');
   stream.push(`(Date:            ${escapePdfText(shortDate)}) Tj`);
   stream.push('/F2 8.5 Tf');
-  stream.push('0.55 0.72 0.17 rg');
+  stream.push('0.039 0.318 0.169 rg'); // Deep Green
   stream.push('0 -13 Td');
   stream.push(`(${escapePdfText(isPickup ? 'Option: Store Pickup' : 'Option: Home Delivery')}) Tj`);
   stream.push('ET');
 
-  // ==========================================
-  // 4. ITEMS TABLE
-  // ==========================================
+  // ==============================================================
+  // 4. ITEMS TABLE (ROYAL FOREST GREEN & GOLD BRANDED)
+  // ==============================================================
   const tableX = 40;
   const tableW = 515.28;
   const headerY = 562;
   const headerH = 24;
 
-  // Header Left (Dark Slate)
-  stream.push('0.12 0.15 0.17 rg');
+  // Header Left (Royal Forest Green #063D20)
+  stream.push('0.024 0.239 0.125 rg');
   stream.push(`${tableX} ${headerY} 265 ${headerH} re f`);
 
-  // Header Right (Lime Green)
-  stream.push('0.55 0.72 0.17 rg');
+  // Header Right (Deep Forest Green #0A512B)
+  stream.push('0.039 0.318 0.169 rg');
   stream.push(`${tableX + 265} ${headerY} ${tableW - 265} ${headerH} re f`);
 
-  // Header Text
+  // Gold accent line under table header (#F5B51B)
+  stream.push('0.961 0.710 0.106 rg');
+  stream.push(`${tableX} ${headerY - 1.5} ${tableW} 1.5 re f`);
+
+  // Header Text in Crisp White Bold
   stream.push('BT');
   stream.push('1 1 1 rg');
   stream.push('/F2 8.5 Tf');
@@ -311,8 +338,8 @@ export function generateOrderInvoicePDF(order: OrderInvoiceData): Buffer {
   const bodyH = rowCount * rowH;
   const bodyBottomY = headerY - bodyH; // 562 - 150 = 412
 
-  // Outer border & Column vertical dividers
-  stream.push('0.88 0.88 0.88 RG 0.75 w');
+  // Outer border with warm parchment divider
+  stream.push('0.88 0.84 0.78 RG 0.75 w');
   stream.push(`${tableX} ${bodyBottomY} ${tableW} ${bodyH} re S`);
 
   // Column vertical lines
@@ -338,6 +365,12 @@ export function generateOrderInvoicePDF(order: OrderInvoiceData): Buffer {
     const slNumber = String(idx + 1).padStart(2, '0');
     const item = parsedItems[idx];
 
+    // Subtle warm tinted fill on first row if populated
+    if (idx === 0 && item) {
+      stream.push('0.99 0.98 0.96 rg');
+      stream.push(`${tableX + 0.5} ${headerY - rowH + 0.5} ${tableW - 1} ${rowH - 1} re f`);
+    }
+
     stream.push('BT');
     // Centered SL#
     stream.push('0.40 0.40 0.40 rg');
@@ -346,13 +379,14 @@ export function generateOrderInvoicePDF(order: OrderInvoiceData): Buffer {
     stream.push(`(${slNumber}) Tj`);
 
     if (item) {
-      // Product Description
-      stream.push('0.20 0.20 0.20 rg');
+      // Product Description in Royal Forest Green Bold
+      stream.push('0.024 0.239 0.125 rg');
       stream.push('/F2 8.5 Tf');
       stream.push('38 0 Td');
       stream.push(`(${escapePdfText(item.description)}) Tj`);
 
-      // Unit Price
+      // Unit Price in Cocoa Brown
+      stream.push('0.227 0.110 0.063 rg');
       stream.push('/F1 8.5 Tf');
       stream.push('220 0 Td');
       stream.push(`(Rs. ${item.unitPrice.toFixed(2)}) Tj`);
@@ -361,12 +395,14 @@ export function generateOrderInvoicePDF(order: OrderInvoiceData): Buffer {
       stream.push('82 0 Td');
       stream.push(`(${item.qty}) Tj`);
 
-      // Total
+      // Total in Royal Forest Green Bold
+      stream.push('0.024 0.239 0.125 rg');
+      stream.push('/F2 8.5 Tf');
       stream.push('60 0 Td');
       stream.push(`(Rs. ${item.total.toFixed(2)}) Tj`);
     } else {
-      // Empty row placeholder showing $00.00 / Rs. 00.00 in total column to match template exactly
-      stream.push('0.60 0.60 0.60 rg');
+      // Empty row placeholder showing subtle Rs. 00.00
+      stream.push('0.65 0.60 0.55 rg');
       stream.push('/F1 8 Tf');
       stream.push('400 0 Td');
       stream.push(`(Rs. 00.00) Tj`);
@@ -374,32 +410,31 @@ export function generateOrderInvoicePDF(order: OrderInvoiceData): Buffer {
     stream.push('ET');
   }
 
-  // ==========================================
-  // 5. SUMMARY & TOTALS (RIGHT SIDE)
-  // ==========================================
+  // ==============================================================
+  // 5. SUMMARY & TOTALS (RIGHT SIDE - FOREST GREEN & HONEY GOLD)
+  // ==============================================================
   const subtotal = order.totalAmount;
   const totalsLeftX = 375;
-  const totalsValueX = 475;
 
   // Subtotal row
   stream.push('BT');
-  stream.push('0.35 0.35 0.35 rg');
+  stream.push('0.227 0.110 0.063 rg'); // Cocoa Brown
   stream.push('/F1 9 Tf');
   stream.push(`${totalsLeftX} 390 Td`);
   stream.push(`(Subtotal:) Tj`);
   stream.push('/F2 9.5 Tf');
-  stream.push('0.20 0.20 0.20 rg');
+  stream.push('0.024 0.239 0.125 rg'); // Royal Forest Green
   stream.push(`100 0 Td`);
   stream.push(`(Rs. ${subtotal.toFixed(2)}) Tj`);
   stream.push('ET');
 
-  // Thin separator
-  stream.push('0.90 0.90 0.90 rg');
+  // Thin separator in warm parchment
+  stream.push('0.88 0.84 0.78 rg');
   stream.push(`${totalsLeftX} 380 180.28 0.5 re f`);
 
   // Taxation row
   stream.push('BT');
-  stream.push('0.35 0.35 0.35 rg');
+  stream.push('0.40 0.40 0.40 rg');
   stream.push('/F1 9 Tf');
   stream.push(`${totalsLeftX} 364 Td`);
   stream.push(`(Taxation:) Tj`);
@@ -409,41 +444,46 @@ export function generateOrderInvoicePDF(order: OrderInvoiceData): Buffer {
   stream.push(`(Rs. 00.00) Tj`);
   stream.push('ET');
 
-  // G. Total Green Box
-  stream.push('0.55 0.72 0.17 rg');
+  // G. Total Royal Forest Green Banner (#063D20)
+  stream.push('0.024 0.239 0.125 rg');
   stream.push(`${totalsLeftX - 10} 324 190.28 26 re f`);
 
+  // Gold vertical accent bar on left of G. Total
+  stream.push('0.961 0.710 0.106 rg');
+  stream.push(`${totalsLeftX - 10} 324 4 26 re f`);
+
   stream.push('BT');
-  stream.push('1 1 1 rg');
+  stream.push('1 1 1 rg'); // Crisp White
   stream.push('/F2 10.5 Tf');
   stream.push(`${totalsLeftX + 5} 333 Td`);
   stream.push(`(G. Total) Tj`);
-  stream.push('/F2 11 Tf');
+  stream.push('/F2 11.5 Tf');
+  stream.push('0.961 0.710 0.106 rg'); // Warm Honey Gold for the total amount!
   stream.push('95 0 Td');
   stream.push(`(Rs. ${subtotal.toFixed(2)}) Tj`);
   stream.push('ET');
 
-  // ==========================================
+  // ==============================================================
   // 6. PAYMENT DETAILS & TERMS (LEFT SIDE)
-  // ==========================================
+  // ==============================================================
   stream.push('BT');
-  stream.push('0.12 0.15 0.17 rg');
+  stream.push('0.024 0.239 0.125 rg'); // Royal Forest Green
   stream.push('/F2 9.5 Tf');
   stream.push('40 390 Td');
   stream.push(`(PAYMENT DETAILS:) Tj`);
   stream.push('/F1 8 Tf');
-  stream.push('0.40 0.40 0.40 rg');
+  stream.push('0.35 0.30 0.25 rg');
   stream.push('0 -13 Td');
   stream.push(`(Method: Razorpay Online Gateway  |  Status: PAID & VERIFIED) Tj`);
   stream.push('0 -11 Td');
   stream.push(`(Transaction ID: ${escapePdfText(txId)}) Tj`);
 
-  stream.push('0.12 0.15 0.17 rg');
+  stream.push('0.024 0.239 0.125 rg'); // Royal Forest Green
   stream.push('/F2 9.5 Tf');
   stream.push('0 -20 Td');
   stream.push(`(TERMS AND CONDITIONS:) Tj`);
   stream.push('/F1 7.5 Tf');
-  stream.push('0.45 0.45 0.45 rg');
+  stream.push('0.40 0.35 0.30 rg');
   stream.push('0 -12 Td');
   stream.push(`(${escapePdfText('Store Pickup: Villupuram Railway Station (1st Platform) or Home Delivery.')}) Tj`);
   stream.push('0 -10 Td');
@@ -451,24 +491,28 @@ export function generateOrderInvoicePDF(order: OrderInvoiceData): Buffer {
   stream.push('0 -10 Td');
   stream.push(`(Best consumed within 7 days. Keep refrigerated for optimal taste & freshness.) Tj`);
 
-  // Bold italic "Thank you for your purchase here!"
-  stream.push('0.12 0.15 0.17 rg');
+  // Bold italic "Thank you for your purchase here!" in Royal Forest Green
+  stream.push('0.024 0.239 0.125 rg');
   stream.push('/F3 11 Tf');
   stream.push('0 -22 Td');
   stream.push(`(Thank you for your purchase here!) Tj`);
   stream.push('ET');
 
-  // ==========================================
+  // ==============================================================
   // 7. BOTTOM FOOTER BANNER & SIGNATURE
-  // ==========================================
-  // Dark Slate Polygon footer on bottom left
-  stream.push('0.12 0.15 0.17 rg');
+  // ==============================================================
+  // Royal Forest Green Polygon footer on bottom left
+  stream.push('0.024 0.239 0.125 rg');
   stream.push('0 30 m 340 30 l 375 74 l 0 74 l h f');
 
-  // Contact info inside Dark Slate footer banner
+  // Honey Gold top accent stripe on footer polygon
+  stream.push('0.961 0.710 0.106 rg');
+  stream.push('0 72 m 373 72 l 375 74 l 0 74 l h f');
+
+  // Contact info inside Forest Green footer banner in Warm Cream (#FFF4DD)
   stream.push('BT');
-  stream.push('1 1 1 rg');
-  stream.push('/F1 7.5 Tf');
+  stream.push('1.0 0.957 0.867 rg'); // Warm Cream
+  stream.push('/F2 7.5 Tf');
   stream.push('20 48 Td');
   stream.push(`(${escapePdfText('(+91) 78719 49015')}) Tj`);
   stream.push('105 0 Td');
@@ -477,21 +521,21 @@ export function generateOrderInvoicePDF(order: OrderInvoiceData): Buffer {
   stream.push(`(Villupuram, Tamil Nadu) Tj`);
   stream.push('ET');
 
-  // Signature block on bottom right
+  // Signature block on bottom right in Royal Forest Green
   stream.push('BT');
-  stream.push('0.30 0.30 0.30 rg');
+  stream.push('0.024 0.239 0.125 rg');
   stream.push('/F4 15 Tf'); // Times Italic signature style
   stream.push('425 64 Td');
   stream.push(`(Appampattu Sweets) Tj`);
   stream.push('ET');
 
-  // Thin line under signature
-  stream.push('0.85 0.85 0.85 rg');
-  stream.push('410 54 130 0.6 re f');
+  // Honey Gold line under signature
+  stream.push('0.961 0.710 0.106 rg');
+  stream.push('410 54 130 0.75 re f');
 
-  // Signature title
+  // Signature title in Cocoa Brown
   stream.push('BT');
-  stream.push('0.40 0.40 0.40 rg');
+  stream.push('0.35 0.25 0.15 rg');
   stream.push('/F1 8.5 Tf');
   stream.push('430 42 Td');
   stream.push(`(Authorized Signatory) Tj`);
@@ -499,9 +543,9 @@ export function generateOrderInvoicePDF(order: OrderInvoiceData): Buffer {
 
   const contentStream = stream.join('\n');
 
-  // ==========================================
+  // ==============================================================
   // 8. PDF DOCUMENT OBJECT HIERARCHY
-  // ==========================================
+  // ==============================================================
   // 1: Catalog
   pdf.addObject('<< /Type /Catalog /Pages 2 0 R >>');
   // 2: Pages
